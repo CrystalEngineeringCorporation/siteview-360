@@ -1601,11 +1601,12 @@ async function loadDriveItem(it){
   const md = f.imageMediaMetadata || {}, orig = md.width && md.height ? ` · ต้นฉบับ ${md.width}×${md.height}` : '';
   const isPreview = () => !!it.preview && shown === it.preview;
   it.loading = true; setBar('ind'); const t0 = performance.now();
+  let fullUp = false, stage = null;                               // fullUp: ภาพเต็มขึ้นจอแล้ว — ภาพตัวอย่างที่มาช้าห้ามทับ (ภาพ >30MP ถูกล้าง it.img ทิ้ง จึงเช็ค it.img อย่างเดียวไม่ได้)
   setChip('กำลังเปิด…' + orig);
   try {
     if (!it.preview) loadPreview(f).then(im => {                 // 1) ภาพตัวอย่างขนานกับดาวน์โหลดจริง
       if (!im) return; it.preview = im;
-      if (!it.img && stillCurrent()){ setPano(im, it.name, it.key); setChip(it.bigMsg ? it.bigMsg : 'ภาพตัวอย่างความละเอียดต่ำ · กำลังโหลดภาพเต็ม…' + orig); }
+      if (!fullUp && !it.img && stillCurrent()){ setPano(im, it.name, it.key); setChip('ภาพตัวอย่างความละเอียดต่ำ · ' + (it.bigMsg || stage || 'กำลังโหลดภาพเต็ม…' + orig)); }
     });
     const bigCap = maxTex;
     const big = md.width && md.width > maxTex;                    // เพดานภาพต่ำกว่าต้นฉบับ (แรมน้อย/?safe=1) → ขอภาพย่อจาก Google ก่อน ไม่ decode ต้นฉบับทั้งภาพ
@@ -1621,7 +1622,7 @@ async function loadDriveItem(it){
       it.bigMsg = null;
       if (th){
         if (!stillCurrent()) return;
-        const keep = isPreview(); it.img = th;
+        const keep = isPreview(); it.img = th; fullUp = true;
         it.info = setPano(th, it.name, it.key, { keep }); it.info.w = md.width; it.info.h = md.height;
         chipFull(it.info); return;
       }
@@ -1651,7 +1652,8 @@ async function loadDriveItem(it){
     let img = null, usedCap = fullW, t3 = 0, lastErr = null;
     for (let i = 0; i < caps.length && !img; i++){
       const cw = caps[i]; usedCap = cw;
-      setChip((i ? `ลดขนาดเหลือ ${cw}px · ` : '') + 'กำลังประมวลผลภาพ…' + orig);
+      stage = (i ? `ลดขนาดเหลือ ${cw}px · ` : '') + 'กำลังประมวลผลภาพ…' + orig;
+      setChip(stage);
       busyStart(cw);
       try {
         let im = null;
@@ -1660,10 +1662,10 @@ async function loadDriveItem(it){
         t3 = performance.now();
         if (!stillCurrent()){ await put(); return; }                // ผู้ใช้ไปดูรูปอื่นแล้ว: เก็บไฟล์ลงแคชไว้ให้เปิดครั้งหน้าเร็ว
         const keep = isPreview();                                 // สลับตัวอย่าง→ภาพเต็มโดยไม่เสียมุมที่กำลังดู
-        it.img = im;
+        it.img = im; fullUp = true;
         it.info = setPano(im, it.name, it.key, { keep });         // อัปโหลดเข้า GPU (ช่วงที่แรมพุ่ง) — ล้มเหลวจะข้ามไปขั้นถัดไป
         img = im;
-      } catch (e){ lastErr = e; busyEnd(); it.img = null; }
+      } catch (e){ lastErr = e; busyEnd(); it.img = null; fullUp = false; }
     }
     if (!img) throw lastErr || new Error('เครื่องนี้รับภาพไม่ไหว');
     if (usedCap < fullW){
